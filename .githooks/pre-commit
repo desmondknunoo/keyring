@@ -1,0 +1,19 @@
+#!/bin/sh
+# Block direct commits on main — work on develop, merge main only for releases.
+branch=$(git symbolic-ref --short HEAD 2>/dev/null)
+if [ "$branch" = "main" ]; then
+  # Allow merge commits (merging develop → main)
+  if [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then
+    exit 0
+  fi
+  echo "error: direct commits to main are blocked." >&2
+  echo "" >&2
+  echo "Work on develop instead:" >&2
+  echo "  git switch develop" >&2
+  echo "" >&2
+  echo "When ready to release:" >&2
+  echo "  git switch main && git merge develop && git push" >&2
+  echo "" >&2
+  echo "Escape hatch: git commit --no-verify" >&2
+  exit 1
+fi
