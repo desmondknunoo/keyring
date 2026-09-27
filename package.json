@@ -1,0 +1,43 @@
+{
+  "name": "authenticator-desktop",
+  "version": "1.0.0",
+  "description": "Keyring — desktop TOTP authenticator for macOS with Touch ID / PIN lock",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "dist": "electron-builder",
+    "dist:mac": "electron-builder --mac",
+    "icons": "node tools/gen-icons.js && ./tools/mk-icns.sh",
+    "test:totp": "node tests/totp.test.js",
+    "test:smoke": "rm -rf /tmp/keyring-smoke /tmp/keyring-vault-test /tmp/keyring-hide-test && KEYRING_USER_DATA=/tmp/keyring-smoke KEYRING_NO_TOUCHID=1 electron tools/smoke.js && KEYRING_USER_DATA=/tmp/keyring-vault-test KEYRING_NO_TOUCHID=1 electron tools/smoke-vault.js && KEYRING_USER_DATA=/tmp/keyring-hide-test KEYRING_NO_TOUCHID=1 electron tools/smoke-hide.js"
+  },
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "dependencies": {
+    "jsqr": "^1.4.0",
+    "qrcode": "^1.5.4"
+  },
+  "build": {
+    "appId": "com.local.keyring",
+    "productName": "Keyring",
+    "mac": {
+      "category": "public.app-category.utilities",
+      "icon": "build/icon.icns",
+      "target": ["dmg", "zip"],
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSCameraUsageDescription": "Keyring uses the camera to scan QR codes when you add an account."
+      }
+    },
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "package.json"
+    ]
+  }
+}

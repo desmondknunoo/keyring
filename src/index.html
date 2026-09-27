@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>Keyring</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="theme-init.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="titlebar">
+      <div class="titlebar-left">
+        <div class="logo">
+          <svg viewBox="0 0 1024 1024" aria-hidden="true"><circle cx="512" cy="425" r="148"/><rect x="420" y="333" width="184" height="414" rx="92"/></svg>
+        </div>
+        <div>
+          <div class="app-title">Keyring</div>
+          <div class="app-subtitle" id="lockStatus">Encrypted · Touch ID / PIN</div>
+        </div>
+      </div>
+      <div class="titlebar-right">
+        <button class="icon-btn" id="themeBtn" title="Theme: system" aria-label="Change theme"></button>
+        <div class="countdown" title="Time remaining">
+          <svg viewBox="0 0 36 36" class="ring">
+            <circle cx="18" cy="18" r="15.5" class="ring-bg" />
+            <circle cx="18" cy="18" r="15.5" class="ring-fg" id="ringFg" />
+          </svg>
+          <span id="secondsLeft">30</span>
+        </div>
+        <button class="btn primary" id="addBtn" title="Add account">＋ Add</button>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="search">
+        <span class="search-icon">⌕</span>
+        <input id="searchInput" type="text" placeholder="Search accounts…" autocomplete="off" />
+      </div>
+      <div class="toolbar-actions">
+        <button class="icon-btn" id="hideBtn" title="Hide codes" aria-label="Hide codes"></button>
+        <button class="icon-btn" id="exportBtn" title="Export / Import" aria-label="Export or import accounts">⇅</button>
+        <button class="icon-btn" id="copyAllBtn" title="Copy visible codes" aria-label="Copy visible codes">⧉</button>
+      </div>
+    </div>
+
+    <main id="list" class="list"></main>
+
+    <div class="empty" id="emptyState">
+      <div class="empty-art">
+        <svg viewBox="0 0 1024 1024" aria-hidden="true"><circle cx="512" cy="425" r="148"/><rect x="420" y="333" width="184" height="414" rx="92"/></svg>
+      </div>
+      <h2>No codes yet</h2>
+      <p>Add your first account from Google, GitHub, Apple, or any service that supports 2-step verification.</p>
+      <button class="btn primary" id="emptyAddBtn">Add account</button>
+      <div class="hint">Supports <code>otpauth://</code> URIs, manual secrets, and QR images.</div>
+    </div>
+
+    <footer class="footer">
+      <span id="countLabel">0 accounts</span>
+      <span class="dot">•</span>
+      <button class="link" id="storePathBtn">storage</button>
+      <span class="dot">•</span>
+      <span>codes refresh every 30s</span>
+    </footer>
+  </div>
+
+  <!-- Lock screen (shown by default — the vault starts locked) -->
+  <div class="lock" id="lockOverlay" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
+    <div class="lock-card">
+      <div class="logo lock-logo">
+        <svg viewBox="0 0 1024 1024" aria-hidden="true"><circle cx="512" cy="425" r="148"/><rect x="420" y="333" width="184" height="414" rx="92"/></svg>
+      </div>
+      <h1 class="lock-title" id="lockTitle">Keyring is locked</h1>
+      <p class="lock-sub" id="lockSub">Verify to open your codes.</p>
+
+      <div id="lockPrompt">
+        <button class="btn touchid" id="touchIdBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M4.5 14.5a7.5 7.5 0 0 1 15 0v3"/>
+            <path d="M7.5 15.2a4.5 4.5 0 0 1 9 0v4.2"/>
+            <path d="M10.5 15.8a1.5 1.5 0 0 1 3 0v5"/>
+          </svg>
+          <span id="touchIdLabel">Use Touch ID</span>
+        </button>
+        <div class="lock-or"><span>or enter PIN</span></div>
+        <form id="pinForm" autocomplete="off">
+          <input id="pinInput" class="pin-input" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="off" aria-label="PIN" />
+          <button class="btn primary" type="submit" id="pinUnlock">Unlock</button>
+        </form>
+        <div class="error" id="lockError" hidden></div>
+      </div>
+
+      <div id="lockSetup" hidden>
+        <p class="lock-sub">Create a PIN to protect your codes. You'll need it every time Keyring opens.</p>
+        <div class="lock-setup-fields">
+          <label>New PIN <span class="muted">(4–8 digits)</span>
+            <input id="pinNew" class="pin-input" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="off" />
+          </label>
+          <label>Confirm PIN
+            <input id="pinConfirm" class="pin-input" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="off" />
+          </label>
+          <button class="btn primary" id="pinCreate" type="button">Create PIN</button>
+        </div>
+        <div class="error" id="setupError" hidden></div>
+      </div>
+
+      <p class="lock-hint" id="lockHint">All records are deleted after 6 failed attempts.</p>
+    </div>
+  </div>
+
+  <!-- Add modal -->
+  <div class="overlay" id="addOverlay" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Add account</h3>
+        <button class="icon-btn" data-close aria-label="Close">✕</button>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-tab="manual">Manual</button>
+        <button class="tab" data-tab="uri">Link / URI</button>
+        <button class="tab" data-tab="qr">QR image</button>
+      </div>
+
+      <div class="tabpane" data-pane="manual">
+        <label>Issuer <span class="muted">(e.g. Google, GitHub)</span>
+          <input id="fIssuer" placeholder="Google" />
+        </label>
+        <label>Account <span class="muted">(e.g. you@example.com)</span>
+          <input id="fAccount" placeholder="you@example.com" />
+        </label>
+        <label>Secret (Base32)
+          <input id="fSecret" placeholder="JBSW Y3DP EHPK 3PXP" spellcheck="false" class="mono" />
+        </label>
+        <div class="row2">
+          <label>Digits
+            <select id="fDigits"><option>6</option><option>7</option><option>8</option></select>
+          </label>
+          <label>Period
+            <select id="fPeriod"><option>30</option><option>60</option></select>
+          </label>
+          <label>Algorithm
+            <select id="fAlgo"><option>SHA1</option><option>SHA256</option><option>SHA512</option></select>
+          </label>
+        </div>
+        <div class="error" id="manualError" hidden></div>
+        <button class="btn primary block" id="manualSave">Add account</button>
+      </div>
+
+      <div class="tabpane" data-pane="uri" hidden>
+        <label>Paste <code>otpauth://</code> URI
+          <textarea id="fUri" rows="3" placeholder="otpauth://totp/Google:you@example.com?secret=JBSW…&issuer=Google"></textarea>
+        </label>
+        <div class="error" id="uriError" hidden></div>
+        <button class="btn primary block" id="uriSave">Add from link</button>
+      </div>
+
+      <div class="tabpane" data-pane="qr" hidden>
+        <button class="btn block" id="camBtn" type="button">Scan with camera</button>
+        <div class="cam-wrap" id="camWrap" hidden>
+          <video id="camVideo" playsinline muted></video>
+          <div class="cam-hint">Point the camera at a QR code</div>
+        </div>
+        <div class="drop" id="dropZone">
+          <div class="drop-icon">▣</div>
+          <p>Drop a QR screenshot here<br />or <button class="link" id="pickFileBtn">choose a file</button></p>
+          <input type="file" id="qrFile" accept="image/*" hidden />
+        </div>
+        <div class="error" id="qrError" hidden></div>
+        <canvas id="qrCanvas" hidden></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Account sheet (view / edit / QR) -->
+  <div class="overlay" id="sheetOverlay" hidden>
+    <div class="modal small">
+      <div class="modal-head">
+        <h3 id="sheetTitle">Account</h3>
+        <button class="icon-btn" data-close aria-label="Close">✕</button>
+      </div>
+      <div id="sheetBody"></div>
+    </div>
+  </div>
+
+  <!-- Backup modal -->
+  <div class="overlay" id="backupOverlay" hidden>
+    <div class="modal small">
+      <div class="modal-head">
+        <h3>Backup</h3>
+        <button class="icon-btn" data-close aria-label="Close">✕</button>
+      </div>
+      <p class="muted">Export is a plain JSON of issuers + secrets. Keep it somewhere safe — anyone with this file can generate your codes.</p>
+      <div class="col">
+        <button class="btn" id="exportJsonBtn">Export accounts (.json)</button>
+        <button class="btn" id="importJsonBtn">Import accounts (.json)</button>
+        <input type="file" id="importFile" accept="application/json" hidden />
+        <div class="error" id="backupError" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Re-auth to reveal hidden codes -->
+  <div class="overlay" id="reauthOverlay" hidden>
+    <div class="modal small">
+      <div class="modal-head">
+        <h3>Show codes</h3>
+        <button class="icon-btn" data-close aria-label="Close">✕</button>
+      </div>
+      <p class="muted">Verify to reveal your one-time codes.</p>
+      <button class="btn touchid" id="reauthTouchId" type="button" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+          <path d="M4.5 14.5a7.5 7.5 0 0 1 15 0v3"/>
+          <path d="M7.5 15.2a4.5 4.5 0 0 1 9 0v4.2"/>
+          <path d="M10.5 15.8a1.5 1.5 0 0 1 3 0v5"/>
+        </svg>
+        <span id="reauthTouchIdLabel">Use Touch ID</span>
+      </button>
+      <div class="lock-or"><span>or enter PIN</span></div>
+      <form id="reauthPinForm" autocomplete="off">
+        <input id="reauthPin" class="pin-input" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="off" aria-label="PIN" />
+        <button class="btn primary" type="submit" id="reauthUnlock">Show codes</button>
+      </form>
+      <div class="error" id="reauthError" hidden></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
