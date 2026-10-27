@@ -12,7 +12,6 @@ const searchInput = $('#searchInput');
 const secondsLeftEl = $('#secondsLeft');
 const ringFg = $('#ringFg');
 const toastEl = $('#toast');
-const countLabel = $('#countLabel');
 
 let accounts = []; // {id, issuer, account, secret, digits, period, algorithm}
 let codes = new Map(); // id -> current code string
@@ -32,6 +31,12 @@ function applyHideButton() {
   btn.setAttribute('aria-label', codesHidden ? 'Show codes' : 'Hide codes');
   btn.classList.toggle('active', codesHidden);
 }
+
+// ---------- card action icons ----------
+const QR_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><path d="M13.5 13.5h3v3h-3zM19.5 13.5h1v1h-1zM16.5 16.5h1v1h-1zM13.5 19.5h1v1h-1zM18.5 18.5h2v2h-2z"/></svg>';
+const PENCIL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/></svg>';
+const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l1 12a1.5 1.5 0 0 0 1.5 1.4h6a1.5 1.5 0 0 0 1.5-1.4l1-12"/><path d="M10 11v6M14 11v6"/></svg>';
+const COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 
 function setCodesHidden(hidden) {
   codesHidden = !!hidden;
@@ -86,6 +91,7 @@ function applyTheme(pref, { persist = true } = {}) {
     btn.setAttribute('aria-label', `Theme: ${name}. Click to change.`);
   }
   if (hasBridge && window.auth.setTheme) window.auth.setTheme(themePref);
+  if (typeof syncThemeSeg === 'function') syncThemeSeg();
 }
 
 $('#themeBtn').onclick = () => {
@@ -248,38 +254,45 @@ function filteredAccounts() {
   );
 }
 
+function ringHtml(rem, period) {
+  const C = 2 * Math.PI * 17; // r=17 in a 42 viewBox
+  const frac = Math.max(0, Math.min(1, rem / period));
+  const low = rem <= 7 ? ' low' : '';
+  return `<div class="row-ring${low}"><svg viewBox="0 0 42 42" aria-hidden="true"><circle class="rr-bg" cx="21" cy="21" r="17"/><circle class="rr-fg" cx="21" cy="21" r="17" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - frac)).toFixed(1)}"/></svg><span>${rem}</span></div>`;
+}
+
 function render() {
   const items = filteredAccounts();
   listEl.innerHTML = '';
   emptyState.classList.toggle('show', accounts.length === 0);
-  countLabel.textContent = `${accounts.length} account${accounts.length === 1 ? '' : 's'}`;
 
   for (const a of items) {
     const code = codesHidden ? '••••••' : (codes.get(a.id) || '••••••');
-    const [c1, c2] = avatarColor(a.issuer);
+    const period = a.period || 30;
+    const rem = secondsRemaining(period);
+    const name = escapeHtml(a.issuer || 'Unknown');
     const el = document.createElement('div');
     el.className = 'card';
     el.innerHTML = `
       <div class="card-top">
-        <div style="display:flex;gap:10px;align-items:center">
-          <div class="avatar" style="background:linear-gradient(135deg,${c1},${c2})">${escapeHtml((a.issuer || '?')[0].toUpperCase())}</div>
-          <div>
-            <div class="issuer">${escapeHtml(a.issuer || 'Unknown')}</div>
-            <div class="account">${escapeHtml(a.account || '')}</div>
-          </div>
+        ${avatarHtml(a)}
+        <div class="card-id">
+          <div class="issuer">${name}</div>
+          <div class="account">${escapeHtml(a.account || '')}</div>
         </div>
         <div class="card-actions">
-          <button class="mini" data-act="qr">QR</button>
-          <button class="mini" data-act="edit">Edit</button>
-          <button class="mini" data-act="copy">Copy</button>
+          <button class="icon-btn sm" data-act="qr" title="Show QR" aria-label="Show QR for ${name}">${QR_ICON}</button>
+          <button class="icon-btn sm" data-act="edit" title="Edit" aria-label="Edit ${name}">${PENCIL_ICON}</button>
+          <button class="icon-btn sm danger" data-act="del" title="Delete" aria-label="Delete ${name}">${TRASH_ICON}</button>
         </div>
       </div>
-      <div class="code">${formatCode(code)}</div>
-      <div class="card-foot">
-        <div class="dots" data-dots></div>
-        <button class="mini" data-act="del">Delete</button>
+      <div class="card-bottom">
+        <div class="code">${formatCode(code)}</div>
+        <div class="code-group">
+          ${ringHtml(rem, period)}
+          <button class="btn primary sm" data-act="copy" title="Copy code">${COPY_ICON}<span>Copy</span></button>
+        </div>
       </div>`;
-    el.querySelector('[data-dots]').append(...progressDots(a));
     el.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-act]');
       const act = btn ? btn.dataset.act : 'copy';
@@ -292,26 +305,45 @@ function render() {
   }
 }
 
-function progressDots(a) {
-  const period = a.period || 30;
-  const rem = secondsRemaining(period);
-  const frac = rem / period;
-  const out = [];
-  const segs = 5;
-  for (let i = 0; i < segs; i++) {
-    const d = document.createElement('div');
-    d.className = 'dotbar' + (frac < 0.25 ? ' low' : '');
-    const fill = document.createElement('i');
-    // crude segmented fill based on remaining fraction
-    fill.style.width = `${Math.max(0, Math.min(100, (frac * segs - i) * 100))}%`;
-    d.appendChild(fill);
-    out.push(d);
-  }
-  return out;
-}
-
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ---------- account avatars (brand logos with monogram fallback) ----------
+function normLogoKey(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function logoSlugFor(a) {
+  const idx = window.KEYRING_LOGOS;
+  if (!idx) return null;
+  const issuer = (a && a.issuer) || '';
+  const account = (a && a.account) || '';
+  const raw = issuer || account;
+  const direct = idx[normLogoKey(raw)];
+  if (direct) return direct;
+  // first word of issuer ("Facebook, Inc." → facebook)
+  const word = String(raw).split(/[\s:(),./-]+/)[0];
+  const byWord = idx[normLogoKey(word)];
+  if (byWord) return byWord;
+  // domain of account email ("you@github.com" → github)
+  const at = String(account).lastIndexOf('@');
+  if (at >= 0) {
+    const domain = String(account).slice(at + 1).split('.')[0];
+    const byDomain = idx[normLogoKey(domain)];
+    if (byDomain) return byDomain;
+  }
+  return null;
+}
+
+function avatarHtml(a) {
+  const slug = logoSlugFor(a);
+  if (slug) {
+    return `<div class="avatar logo" title="${escapeHtml(a.issuer || '')}"><img src="logos/${slug}.svg" alt="" /></div>`;
+  }
+  const [c1, c2] = avatarColor(a.issuer || a.account || '?');
+  const letter = ((a.issuer || a.account || '?')[0] || '?').toUpperCase();
+  return `<div class="avatar" style="background:linear-gradient(135deg,${c1},${c2})">${escapeHtml(letter)}</div>`;
 }
 
 async function refreshCodes() {
@@ -335,6 +367,31 @@ async function refreshCodes() {
   ringFg.classList.toggle('low', rem <= 7);
 }
 
+// ---------- clipboard auto-clear ----------
+let appSettings = { lockIdleMin: 5, clipboardClearSec: 15, openAtLogin: false, mode: 'advanced' };
+let clipboardClearTimer = null;
+
+async function loadAppSettings() {
+  if (!hasBridge || !window.auth.settingsGet) return appSettings;
+  try {
+    const res = await window.auth.settingsGet();
+    if (res && res.ok && res.settings) appSettings = { ...appSettings, ...res.settings };
+  } catch { /* keep defaults */ }
+  return appSettings;
+}
+
+function scheduleClipboardClear(copied) {
+  const sec = Number(appSettings.clipboardClearSec) || 0;
+  if (!(sec > 0)) return;
+  clearTimeout(clipboardClearTimer);
+  clipboardClearTimer = setTimeout(async () => {
+    try {
+      const now = await navigator.clipboard.readText();
+      if (now === copied) await navigator.clipboard.writeText(' ');
+    } catch { /* clipboard unavailable — leave it */ }
+  }, sec * 1000);
+}
+
 // ---------- actions ----------
 async function copyCode(a) {
   if (codesHidden) {
@@ -353,6 +410,7 @@ async function copyCode(a) {
     document.execCommand('copy');
     ta.remove();
   }
+  scheduleClipboardClear(plain);
   toast(`Copied ${plain}`);
 }
 
@@ -457,12 +515,48 @@ document.querySelectorAll('[data-close]').forEach((b) =>
 );
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (!$('#viewSettings').hidden) {
+      closeSettingsView();
+      return;
+    }
     closeOverlay(addOverlay);
     closeSheets();
     closeOverlay(backupOverlay);
     closeOverlay(reauthOverlay);
   }
 });
+
+// ---------- settings view (sidebar layout) ----------
+const accountsView = $('#viewAccounts');
+const settingsView = $('#viewSettings');
+
+function setSettingsPane(pane) {
+  const about = pane === 'about';
+  $('#paneSettings').hidden = about;
+  $('#paneAbout').hidden = !about;
+  document.querySelectorAll('.nav-item').forEach((b) =>
+    b.classList.toggle('active', b.dataset.nav === (about ? 'about' : 'settings')));
+}
+
+function openSettingsView(pane = 'settings') {
+  fillSettingsForm();
+  setSettingsPane(pane);
+  accountsView.hidden = true;
+  settingsView.hidden = false;
+}
+
+function closeSettingsView() {
+  if (settingsView.hidden) return;
+  settingsView.hidden = true;
+  accountsView.hidden = false;
+}
+
+document.querySelectorAll('.nav-item').forEach((b) =>
+  b.addEventListener('click', () => {
+    if (b.dataset.nav === 'accounts') closeSettingsView();
+    else openSettingsView(b.dataset.nav);
+  })
+);
 
 // tabs
 document.querySelectorAll('.tab').forEach((t) =>
@@ -479,6 +573,71 @@ document.querySelectorAll('.tab').forEach((t) =>
 $('#addBtn').onclick = () => openOverlay(addOverlay);
 $('#emptyAddBtn').onclick = () => openOverlay(addOverlay);
 $('#exportBtn').onclick = () => openOverlay(backupOverlay);
+
+// ---------- settings ----------
+function syncThemeSeg() {
+  document.querySelectorAll('#themeSeg button').forEach((b) =>
+    b.classList.toggle('active', b.dataset.pref === themePref));
+}
+
+function fillSettingsForm() {
+  $('#setLockIdle').value = String(appSettings.lockIdleMin);
+  $('#setClipboardClear').value = String(appSettings.clipboardClearSec);
+  $('#setOpenAtLogin').checked = !!appSettings.openAtLogin;
+  syncThemeSeg();
+  syncModeSeg();
+}
+
+async function persistSettings(patch) {
+  const err = $('#settingsError');
+  err.hidden = true;
+  if (!hasBridge || !window.auth.settingsSet) return;
+  try {
+    const res = await window.auth.settingsSet(patch);
+    if (res && res.ok) {
+      appSettings = { ...appSettings, ...res.settings };
+      fillSettingsForm();
+      applyMode();
+    } else {
+      throw new Error((res && res.error) || 'Could not save settings');
+    }
+  } catch (e) {
+    err.textContent = e.message;
+    err.hidden = false;
+  }
+}
+
+$('#settingsBtn').onclick = () => openSettingsView('settings');
+document.querySelectorAll('#themeSeg button').forEach((b) =>
+  b.addEventListener('click', () => applyTheme(b.dataset.pref)));
+
+// ---------- interface mode (simple hides advanced controls) ----------
+function syncModeSeg() {
+  const mode = appSettings.mode === 'simple' ? 'simple' : 'advanced';
+  document.querySelectorAll('#modeSeg button').forEach((b) =>
+    b.classList.toggle('active', b.dataset.mode === mode));
+}
+
+function applyMode() {
+  document.body.dataset.mode = appSettings.mode === 'simple' ? 'simple' : 'advanced';
+  syncModeSeg();
+}
+
+document.querySelectorAll('#modeSeg button').forEach((b) =>
+  b.addEventListener('click', () => persistSettings({ mode: b.dataset.mode })));
+$('#setExportBtn').onclick = () => openOverlay(backupOverlay);
+$('#setImportBtn').onclick = () => openOverlay(backupOverlay);
+$('#lockNowBtn').onclick = async () => {
+  if (!hasBridge || !window.auth.vaultLock) return toast('Browser preview — no vault');
+  try {
+    await window.auth.vaultLock();
+  } catch {
+    toast('Could not lock');
+  }
+};
+$('#setLockIdle').onchange = (e) => persistSettings({ lockIdleMin: parseInt(e.target.value, 10) });
+$('#setClipboardClear').onchange = (e) => persistSettings({ clipboardClearSec: parseInt(e.target.value, 10) });
+$('#setOpenAtLogin').onchange = (e) => persistSettings({ openAtLogin: e.target.checked });
 $('#copyAllBtn').onclick = async () => {
   if (codesHidden) {
     toast('Codes are hidden — verify to show them');
@@ -488,7 +647,9 @@ $('#copyAllBtn').onclick = async () => {
   if (!items.length) return toast('Nothing to copy');
   const lines = await Promise.all(items.map(async (a) => `${a.issuer} (${a.account}): ${await totpFor(a)}`));
   try {
-    await navigator.clipboard.writeText(lines.join('\n'));
+    const text = lines.join('\n');
+    await navigator.clipboard.writeText(text);
+    scheduleClipboardClear(text);
     toast('Copied all visible codes');
   } catch {
     toast('Copy failed');
@@ -852,6 +1013,7 @@ function clearSensitiveView() {
   closeSheets();
   closeOverlay(backupOverlay);
   closeOverlay(reauthOverlay);
+  closeSettingsView();
   setCodesHidden(false);
   render();
 }
@@ -880,6 +1042,7 @@ function attemptsHint(st) {
 
 function showLock(st) {
   const needSetup = !(st && st.pinSet);
+  closeSettingsView();
   lockOverlay.hidden = false;
   clearSensitiveView();
   lockPrompt.hidden = needSetup;
@@ -952,9 +1115,6 @@ async function enterApp(status) {
     accounts = [];
   }
   await refreshCodes();
-  if (status && typeof status.touchId === 'boolean') {
-    $('#lockStatus').textContent = status.touchId ? 'Encrypted · Touch ID / PIN' : 'Encrypted · PIN';
-  }
 }
 
 touchIdBtn.addEventListener('click', () => attemptTouchId());
@@ -1013,6 +1173,8 @@ $('#pinCreate').addEventListener('click', async () => {
 // ---------- boot ----------
 (async function boot() {
   applyTheme(currentThemePref(), { persist: false });
+  await loadAppSettings();
+  applyMode();
 
   if (!hasBridge) {
     $('#lockStatus').textContent = 'Browser preview — no vault';

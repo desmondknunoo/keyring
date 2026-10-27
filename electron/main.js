@@ -5,8 +5,8 @@ const crypto = require('crypto');
 
 const PRODUCT = 'Keyring';
 const MAX_ATTEMPTS = 6;
-const DARK_BG = '#0f1115';
-const LIGHT_BG = '#f4f5f7';
+const DARK_BG = '#0a1730';
+const LIGHT_BG = '#eef3fd';
 
 // Stable identity + data location, same for dev and packaged builds
 // (KEYRING_USER_DATA / KEYRING_NO_TOUCHID are test-only overrides)
@@ -17,17 +17,74 @@ app.setPath('userData', USER_DATA_DIR);
 const STORE_FILE = path.join(USER_DATA_DIR, 'auth-store.enc');
 const KEY_FILE = path.join(USER_DATA_DIR, 'vault.key');
 const AUTH_FILE = path.join(USER_DATA_DIR, 'vault-auth.json');
+const SETTINGS_FILE = path.join(USER_DATA_DIR, 'settings.json');
 
 let mainWindow = null;
 let tray = null;
 let vaultUnlocked = false;
 let isQuitting = false;
-// Auto-lock only after the window has been hidden this long (ms).
-// 0 disables idle lock. Override for tests via KEYRING_LOCK_IDLE_MS.
-const LOCK_IDLE_MS = process.env.KEYRING_LOCK_IDLE_MS !== undefined
-  ? parseInt(process.env.KEYRING_LOCK_IDLE_MS, 10)
-  : 5 * 60 * 1000;
 let lockIdleTimer = null;
+
+// ---------- app settings ----------
+const SETTINGS_DEFAULTS = {
+  lockIdleMin: 5,        // minutes hidden before auto-lock; 0 = never
+  clipboardClearSec: 15, // seconds before copied codes are wiped; 0 = off
+  openAtLogin: false,
+  mode: 'advanced'       // 'simple' | 'advanced'
+};
+let appSettings = null;
+
+function loadSettings() {
+  if (appSettings) return appSettings;
+  try {
+    appSettings = { ...SETTINGS_DEFAULTS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) };
+  } catch {
+    appSettings = { ...SETTINGS_DEFAULTS };
+  }
+  return appSettings;
+}
+
+function saveSettings(patch) {
+  const prev = loadSettings();
+  const next = { ...prev, ...patch };
+  appSettings = next;
+  try {
+    fs.mkdirSync(USER_DATA_DIR, { recursive: true });
+    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2));
+  } catch (err) {
+    console.error('settings save failed', err);
+  }
+  if (patch && 'openAtLogin' in patch) applyLoginItem(!!patch.openAtLogin !== !!prev.openAtLogin);
+  if (patch && 'lockIdleMin' in patch && lockIdleTimer) {
+    cancelIdleLock();
+    if (vaultUnlocked) scheduleIdleLock();
+  }
+  return next;
+}
+
+function lockIdleMs() {
+  // Test override wins over settings
+  if (process.env.KEYRING_LOCK_IDLE_MS !== undefined) {
+    return parseInt(process.env.KEYRING_LOCK_IDLE_MS, 10);
+  }
+  const min = Number(loadSettings().lockIdleMin);
+  return Number.isFinite(min) && min > 0 ? min * 60000 : 0;
+}
+
+function applyLoginItem(changed = false) {
+  const open = !!loadSettings().openAtLogin;
+  // Dev/ununsigned Electron can't touch login items — only poke it when
+  // needed (enabled in settings, or the user just toggled the switch).
+  if (!open && !changed) return;
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: open,
+      path: process.execPath
+    });
+  } catch (err) {
+    console.error('setLoginItemSettings failed', err);
+  }
+}
 
 // ---------- store (v2: AES-256-GCM + local key; portable across app identities) ----------
 function getStorePath() {
@@ -224,11 +281,12 @@ function lockVault(reason) {
 }
 
 function scheduleIdleLock() {
-  if (lockIdleTimer || !vaultUnlocked || !(LOCK_IDLE_MS > 0)) return;
+  const ms = lockIdleMs();
+  if (lockIdleTimer || !vaultUnlocked || !(ms > 0)) return;
   lockIdleTimer = setTimeout(() => {
     lockIdleTimer = null;
     lockVault('idle');
-  }, LOCK_IDLE_MS);
+  }, ms);
 }
 
 function cancelIdleLock() {
@@ -255,10 +313,10 @@ function applyWindowBackgrounds() {
 // ---------- window / tray ----------
 function createWindow() {
   const win = new BrowserWindow({
-    width: 420,
-    height: 760,
-    minWidth: 360,
-    minHeight: 600,
+    width: 640,
+    height: 800,
+    minWidth: 440,
+    minHeight: 640,
     title: PRODUCT,
     ...(process.env.KEYRING_NO_VIBRANCY ? {} : {
       vibrancy: 'sidebar',
@@ -407,6 +465,23 @@ app.whenReady().then(() => {
     return { ok: true, ...vaultStatus() };
   });
 
+  ipcMain.handle('settings-get', async () => ({ ok: true, settings: loadSettings() }));
+  ipcMain.handle('settings-set', async (_evt, patch) => {
+    const p = patch && typeof patch === 'object' ? patch : {};
+    const allowed = {};
+    if (p.lockIdleMin !== undefined) {
+      const n = Number(p.lockIdleMin);
+      allowed.lockIdleMin = Number.isFinite(n) && n >= 0 ? Math.min(n, 240) : 5;
+    }
+    if (p.clipboardClearSec !== undefined) {
+      const n = Number(p.clipboardClearSec);
+      allowed.clipboardClearSec = Number.isFinite(n) && n >= 0 ? Math.min(n, 300) : 15;
+    }
+    if (p.openAtLogin !== undefined) allowed.openAtLogin = !!p.openAtLogin;
+    if (p.mode !== undefined) allowed.mode = p.mode === 'simple' ? 'simple' : 'advanced';
+    return { ok: true, settings: saveSettings(allowed) };
+  });
+
   ipcMain.handle('vault-setup-pin', async (_evt, pin) => {
     const p = String(pin || '');
     if (!/^\d{4,8}$/.test(p)) return { ok: false, error: 'PIN must be 4–8 digits' };
@@ -490,6 +565,7 @@ app.whenReady().then(() => {
   createWindow();
   applyWindowBackgrounds();
   createTray();
+  applyLoginItem();
 
   app.on('before-quit', () => {
     isQuitting = true;
