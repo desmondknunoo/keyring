@@ -367,9 +367,8 @@ async function refreshCodes() {
   ringFg.classList.toggle('low', rem <= 7);
 }
 
-// ---------- clipboard auto-clear ----------
+// ---------- settings ----------
 let appSettings = { lockIdleMin: 5, clipboardClearSec: 15, openAtLogin: false, mode: 'advanced' };
-let clipboardClearTimer = null;
 
 async function loadAppSettings() {
   if (!hasBridge || !window.auth.settingsGet) return appSettings;
@@ -380,16 +379,25 @@ async function loadAppSettings() {
   return appSettings;
 }
 
-function scheduleClipboardClear(copied) {
-  const sec = Number(appSettings.clipboardClearSec) || 0;
-  if (!(sec > 0)) return;
-  clearTimeout(clipboardClearTimer);
-  clipboardClearTimer = setTimeout(async () => {
-    try {
-      const now = await navigator.clipboard.readText();
-      if (now === copied) await navigator.clipboard.writeText(' ');
-    } catch { /* clipboard unavailable — leave it */ }
-  }, sec * 1000);
+// Codes are copied by the main process, which also wipes them after
+// clipboardClearSec (the renderer can't touch the clipboard once unfocused).
+// The browser preview has no bridge, so it copies without auto-clear.
+async function copySecret(text) {
+  if (hasBridge && window.auth.copySecret) {
+    const res = await window.auth.copySecret(text);
+    if (!res || !res.ok) throw new Error((res && res.error) || 'Copy failed');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
 }
 
 // ---------- actions ----------
@@ -401,16 +409,10 @@ async function copyCode(a) {
   const code = codes.get(a.id) || (await totpFor(a));
   const plain = code.replace(/\s/g, '');
   try {
-    await navigator.clipboard.writeText(plain);
+    await copySecret(plain);
   } catch {
-    const ta = document.createElement('textarea');
-    ta.value = plain;
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    ta.remove();
+    return toast('Copy failed');
   }
-  scheduleClipboardClear(plain);
   toast(`Copied ${plain}`);
 }
 
@@ -647,9 +649,7 @@ $('#copyAllBtn').onclick = async () => {
   if (!items.length) return toast('Nothing to copy');
   const lines = await Promise.all(items.map(async (a) => `${a.issuer} (${a.account}): ${await totpFor(a)}`));
   try {
-    const text = lines.join('\n');
-    await navigator.clipboard.writeText(text);
-    scheduleClipboardClear(text);
+    await copySecret(lines.join('\n'));
     toast('Copied all visible codes');
   } catch {
     toast('Copy failed');

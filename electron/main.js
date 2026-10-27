@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, safeStorage, shell, Tray, Menu, nativeTheme, systemPreferences, nativeImage, session } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, shell, Tray, Menu, nativeTheme, systemPreferences, nativeImage, session, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -33,6 +33,31 @@ const SETTINGS_DEFAULTS = {
   mode: 'advanced'       // 'simple' | 'advanced'
 };
 let appSettings = null;
+
+// ---------- clipboard auto-clear ----------
+// Runs here, not in the renderer: Chromium refuses navigator.clipboard while
+// the window is unfocused, which is exactly when the timer fires (the user has
+// switched apps to paste).
+let clipboardClearTimer = null;
+let clipboardCopied = null;
+
+function clearCopiedSecret() {
+  clearTimeout(clipboardClearTimer);
+  clipboardClearTimer = null;
+  // Leave the clipboard alone if the user has copied something else since.
+  if (clipboardCopied !== null && clipboard.readText() === clipboardCopied) clipboard.clear();
+  clipboardCopied = null;
+}
+
+function copySecret(text) {
+  clearTimeout(clipboardClearTimer);
+  clipboardClearTimer = null;
+  clipboard.writeText(text);
+  clipboardCopied = text;
+  const sec = Number(loadSettings().clipboardClearSec) || 0;
+  if (sec > 0) clipboardClearTimer = setTimeout(clearCopiedSecret, sec * 1000);
+  else clipboardCopied = null;
+}
 
 function loadSettings() {
   if (appSettings) return appSettings;
@@ -465,6 +490,12 @@ app.whenReady().then(() => {
     return { ok: true, ...vaultStatus() };
   });
 
+  ipcMain.handle('clipboard-copy-secret', async (_evt, text) => {
+    if (typeof text !== 'string' || !text) return { ok: false, error: 'Nothing to copy' };
+    copySecret(text);
+    return { ok: true };
+  });
+
   ipcMain.handle('settings-get', async () => ({ ok: true, settings: loadSettings() }));
   ipcMain.handle('settings-set', async (_evt, patch) => {
     const p = patch && typeof patch === 'object' ? patch : {};
@@ -569,6 +600,8 @@ app.whenReady().then(() => {
 
   app.on('before-quit', () => {
     isQuitting = true;
+    // Don't leave a pending code on the clipboard after Keyring exits.
+    if (clipboardClearTimer) clearCopiedSecret();
   });
 
   app.on('activate', () => {

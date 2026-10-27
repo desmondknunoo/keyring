@@ -20,12 +20,12 @@ macOS menu bar TOTP authenticator (Google Authenticator style) with an encrypted
 - [x] Review and commit the redesign on `develop` (2026-10-27)
 - [x] Keep `ui/` (9.3 MB of mockup PNGs and a PSD) out of git: added to `.gitignore`
 - [x] Fix wrong brand logos: catch-all rows in `tools/gen-logos.js` made Discord, Slack and Zoom show Telegram, WhatsApp show Facebook, GitLab show GitHub, Okta show Auth0 and more
-- [ ] Fix clipboard auto-clear: `scheduleClipboardClear` in `src/app.js` uses `navigator.clipboard` in the renderer, which Chromium rejects while the window is not focused, so a copied code is never cleared after you switch apps. Clear it from `electron/main.js` with Electron's `clipboard` module over IPC
+- [x] Fix clipboard auto-clear: codes are now copied and wiped by the main process (`copySecret` in `electron/main.js`, `clipboard-copy-secret` IPC), so they are cleared after `clipboardClearSec` even when Keyring is in the background, and on quit. A later copy by the user is left alone (2026-10-27)
 - [ ] Simple mode hides `.card-actions` (`src/styles.css`), leaving no way to edit, delete or export an account's QR in that mode; confirm this is intended
 - [ ] Fix camera QR scanning: the stream attaches but decodes zero frames on current macOS/Electron (README Known issues)
 - [ ] De-duplicate accounts on import; re-importing the same file creates duplicates (README Known issues)
-- [ ] Run `npm run test:smoke` against the redesign (`test:totp` passes; smoke tests need Electron installed)
-- [ ] Merge `develop` into `main` and push once the clipboard fix lands (AGENTS.md workflow)
+- [x] Run `npm run test:totp` and `npm run test:smoke` against the redesign (all pass, 2026-10-27)
+- [ ] Merge `develop` into `main` and push (AGENTS.md workflow); the redesign and both logo and clipboard fixes are on `develop`
 - [ ] Set a real `appId` (currently `com.local.keyring`) and add code signing / notarization to the electron-builder config for distribution
 - [ ] Publish a GitHub release with the `.dmg` (none exists yet)
 

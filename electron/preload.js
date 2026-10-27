@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('auth', {
   reauthTouchId: () => ipcRenderer.invoke('vault-reauth-touchid'),
   reauthPin: (pin) => ipcRenderer.invoke('vault-reauth-pin', pin),
   setTheme: (pref) => ipcRenderer.invoke('theme-set', pref),
+  copySecret: (text) => ipcRenderer.invoke('clipboard-copy-secret', text),
   settingsGet: () => ipcRenderer.invoke('settings-get'),
   settingsSet: (patch) => ipcRenderer.invoke('settings-set', patch),
   onVaultLocked: (cb) => ipcRenderer.on('vault-locked', (_evt, reason) => cb(reason)),
