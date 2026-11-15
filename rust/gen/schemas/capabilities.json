@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default capability for the Keyring main window","local":true,"windows":["main"],"permissions":["core:default"]}}

@@ -1,0 +1,16 @@
+{
+  "name": "keyring-rust",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Keyring — Rust/Tauri build",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:mac": "tauri build --bundles app,dmg",
+    "build:win": "tauri build --bundles nsis",
+    "build:linux": "tauri build --bundles deb"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

@@ -1,7 +1,7 @@
 'use strict';
-/* Authenticator Desktop — renderer
+/* Authenticator desktop — renderer
    - TOTP (RFC 6238) via WebCrypto, offline
-   - Encrypted persistence via Electron safeStorage (Keychain on macOS)
+   - Encrypted persistence via the Rust backend (AES-256-GCM vault)
    - otpauth:// import/export, QR image import, QR export
 */
 
@@ -445,7 +445,7 @@ async function showQR(a) {
     if (res.ok) wrap.innerHTML = `<img alt="QR code" src="${res.dataUrl}" />`;
     else wrap.innerHTML = `<span class="muted">${escapeHtml(res.error)}</span>`;
   } else {
-    sheetOverlay.querySelector('.qr-wrap').innerHTML = `<span class="muted">QR needs the desktop app (Electron) to render offline.</span>`;
+    sheetOverlay.querySelector('.qr-wrap').innerHTML = `<span class="muted">QR needs the desktop app to render offline.</span>`;
   }
 }
 
